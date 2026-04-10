@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SVG Color Editor</title>
+    <meta name="description" content="Easily recolor SVG files and add outlines">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* slate-900 */
+            color: #f8fafc; /* slate-50 */
+        }
+
+        .checkerboard {
+            background-color: #1e293b; /* slate-800 */
+            background-image: 
+                linear-gradient(45deg, #0f172a 25%, transparent 25%, transparent 75%, #0f172a 75%, #0f172a),
+                linear-gradient(45deg, #0f172a 25%, transparent 25%, transparent 75%, #0f172a 75%, #0f172a);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
+        }
+
+        /* Hide scrollbar for sidebar */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .highlight-shape {
+            outline: 2px dashed #38bdf8;
+            outline-offset: 1px;
+            cursor: crosshair;
+        }
+
+        .paintable-shape {
+            cursor: crosshair;
+            transition: opacity 0.1s ease;
+        }
+        .paintable-shape:hover {
+            opacity: 0.7;
+        }
+
+        /* Custom color picker wrapper to hide the ugly default input */
+        .color-picker-wrapper {
+            position: relative;
+            overflow: hidden;
+            border-radius: 9999px;
+            cursor: pointer;
+            border: 2px solid #334155;
+            transition: border-color 0.2s;
+        }
+        .color-picker-wrapper:focus-within {
+            border-color: #38bdf8;
+        }
+        .color-picker-wrapper input[type="color"] {
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            width: 50px;
+            height: 50px;
+            cursor: pointer;
+            border: none;
+            padding: 0;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col relative">
+
+    <!-- Canvas Workspace -->
+    <main class="absolute inset-0 z-0 checkerboard touch-none" id="canvas-wrapper">
+        <div id="svg-container" class="origin-top-left flex items-center justify-center min-w-full min-h-full">
+            <!-- Default placeholder -->
+            <div class="text-slate-400 text-center flex flex-col items-center select-none" id="empty-state">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="mb-4 opacity-50">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <p class="text-sm font-medium tracking-wide">Drop an SVG here or use the menu</p>
+                <p class="text-xs text-slate-500 mt-2">Scroll to zoom • Middle-click/Drag background to pan</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Floating Top Bar -->
+    <header class="absolute top-4 left-4 right-4 z-10 flex justify-between items-start pointer-events-none">
+        
+        <!-- Left: File Controls & Global Effects -->
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-xl p-2 flex gap-1 shadow-xl">
+                <label class="flex items-center gap-2 hover:bg-slate-800 px-3 py-2 rounded-lg cursor-pointer transition text-sm font-medium text-slate-200">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    Upload
+                    <input type="file" id="upload-btn" accept=".svg" class="hidden">
+                </label>
+                <button id="download-btn" class="flex items-center gap-2 hover:bg-slate-800 disabled:opacity-50 disabled:hover:bg-transparent px-3 py-2 rounded-lg transition text-sm font-medium text-slate-200" disabled>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    Save
+                </button>
+            </div>
+
+            <!-- Global Outline Control -->
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-xl p-3 shadow-xl flex flex-col gap-3 transition-opacity duration-200" id="outline-panel" style="display: none;">
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-xs font-semibold text-slate-200">Global Outline</span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="outline-toggle" class="sr-only peer">
+                        <div class="w-7 h-4 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-500"></div>
+                    </label>
+                </div>
+                <div id="outline-settings" class="flex items-center gap-3 transition-all opacity-50 pointer-events-none">
+                    <div class="color-picker-wrapper w-6 h-6 rounded-md border-slate-600 shrink-0" title="Outline Color">
+                        <input type="color" id="outline-color" value="#ffffff">
+                    </div>
+                    <input type="range" id="outline-width" min="1" max="20" value="3" class="w-full accent-blue-500 h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer" title="Outline Thickness">
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Layers Panel -->
+        <div class="pointer-events-auto w-72 bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-xl shadow-xl flex flex-col max-h-[calc(100vh-8rem)] transition-all">
+            <div class="px-4 py-3 border-b border-slate-800 flex justify-between items-center cursor-pointer select-none" id="elements-header">
+                <h2 class="text-sm font-semibold text-slate-200">Elements</h2>
+                <svg id="elements-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="transition-transform text-slate-400"><polyline points="18 15 12 9 6 15"></polyline></svg>
+            </div>
+            <div id="controls-container" class="flex-1 overflow-y-auto no-scrollbar p-2 space-y-1">
+                <div class="text-slate-500 text-xs text-center py-8">
+                    No active shapes.
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Floating Bottom Tool Palette -->
+    <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 pointer-events-auto">
+        <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-2 flex items-center gap-4 shadow-2xl">
+            
+            <!-- Canvas BG Controls -->
+            <div class="flex items-center gap-2 px-2" title="Canvas Background">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-slate-400"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>
+                <div class="color-picker-wrapper w-6 h-6 rounded-md border-slate-600">
+                    <input type="color" id="bg-color-picker" value="#1e293b">
+                </div>
+                <button id="bg-checker-toggle" class="px-2 py-1 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:text-white transition border border-slate-700">Grid</button>
+            </div>
+
+            <div class="w-px h-8 bg-slate-700"></div>
+
+            <!-- History Controls -->
+            <div class="flex items-center bg-slate-800/50 rounded-xl p-1">
+                <button id="undo-btn" class="p-2 hover:bg-slate-700 rounded-lg transition text-slate-400 hover:text-white disabled:opacity-50 disabled:hover:bg-transparent" title="Undo (Ctrl+Z)" disabled>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+                </button>
+                <button id="redo-btn" class="p-2 hover:bg-slate-700 rounded-lg transition text-slate-400 hover:text-white disabled:opacity-50 disabled:hover:bg-transparent" title="Redo (Ctrl+Shift+Z)" disabled>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path></svg>
+                </button>
+            </div>
+
+            <div class="w-px h-8 bg-slate-700"></div>
+
+            <!-- Zoom Controls -->
+            <div class="flex items-center bg-slate-800/50 rounded-xl p-1">
+                <button id="zoom-out" class="p-2 hover:bg-slate-700 rounded-lg transition text-slate-400 hover:text-white" title="Zoom Out">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                </button>
+                <span id="zoom-level" class="text-xs font-medium w-12 text-center text-slate-300">100%</span>
+                <button id="zoom-in" class="p-2 hover:bg-slate-700 rounded-lg transition text-slate-400 hover:text-white" title="Zoom In">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                </button>
+            </div>
+
+            <div class="w-px h-8 bg-slate-700"></div>
+
+            <!-- Paint Tool -->
+            <div class="flex items-center gap-3 px-2">
+                <div class="color-picker-wrapper w-8 h-8" title="Global Paint Color">
+                    <input type="color" id="global-color-picker" value="#38bdf8">
+                </div>
+                <div class="flex bg-slate-800/50 p-1 rounded-xl">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="paint-target" value="fill" class="peer hidden" checked>
+                        <div class="px-3 py-1.5 text-xs font-medium rounded-lg peer-checked:bg-slate-700 peer-checked:text-white text-slate-400 transition">Fill</div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="paint-target" value="stroke" class="peer hidden">
+                        <div class="px-3 py-1.5 text-xs font-medium rounded-lg peer-checked:bg-slate-700 peer-checked:text-white text-slate-400 transition">Stroke</div>
+                    </label>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const uploadBtn = document.getElementById('upload-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        const svgContainer = document.getElementById('svg-container');
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+        const controlsContainer = document.getElementById('controls-container');
+        const elementsHeader = document.getElementById('elements-header');
+        const elementsChevron = document.getElementById('elements-chevron');
+        const bgColorPicker = document.getElementById('bg-color-picker');
+        const bgCheckerToggle = document.getElementById('bg-checker-toggle');
+        const globalColorPicker = document.getElementById('global-color-picker');
+        const zoomInBtn = document.getElementById('zoom-in');
+        const zoomOutBtn = document.getElementById('zoom-out');
+        const zoomLevelTxt = document.getElementById('zoom-level');
+        const emptyState = document.getElementById('empty-state');
+        const undoBtn = document.getElementById('undo-btn');
+        const redoBtn = document.getElementById('redo-btn');
+        
+        // Outline Controls
+        const outlinePanel = document.getElementById('outline-panel');
+        const outlineToggle = document.getElementById('outline-toggle');
+        const outlineSettings = document.getElementById('outline-settings');
+        const outlineColor = document.getElementById('outline-color');
+        const outlineWidth = document.getElementById('outline-width');
+
+        let originalFileName = "edited.svg";
+        let undoStack = [];
+        let redoStack = [];
+        let currentSvgState = '';
+
+        // --- Pan & Zoom Logic ---
+        let scale = 1;
+        let pointX = 0;
+        let pointY = 0;
+        let start = { x: 0, y: 0 };
+        let isPanning = false;
+
+        // Elements Panel Toggle
+        elementsHeader.addEventListener('click', () => {
+            controlsContainer.classList.toggle('hidden');
+            elementsChevron.style.transform = controlsContainer.classList.contains('hidden') ? 'rotate(180deg)' : '';
+        });
+
+        // Canvas Background Toggle
+        bgColorPicker.addEventListener('input', (e) => {
+            canvasWrapper.classList.remove('checkerboard');
+            canvasWrapper.style.backgroundColor = e.target.value;
+            canvasWrapper.style.backgroundImage = 'none';
+        });
+
+        bgCheckerToggle.addEventListener('click', () => {
+            canvasWrapper.classList.add('checkerboard');
+            canvasWrapper.style.backgroundColor = '';
+            canvasWrapper.style.backgroundImage = '';
+        });
+
+        function updateTransform() {
+            svgContainer.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
+            zoomLevelTxt.textContent = `${Math.round(scale * 100)}%`;
+        }
+
+        // Mouse wheel to zoom
+        canvasWrapper.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const xs = (e.clientX - pointX) / scale;
+            const ys = (e.clientY - pointY) / scale;
+            const delta = -e.deltaY;
+
+            (delta > 0) ? (scale *= 1.1) : (scale /= 1.1);
+            scale = Math.max(0.1, Math.min(scale, 50)); // constrain zoom
+
+            pointX = e.clientX - xs * scale;
+            pointY = e.clientY - ys * scale;
+            updateTransform();
+        }, { passive: false });
+
+        // Middle click or drag background to pan
+        canvasWrapper.addEventListener('pointerdown', (e) => {
+            // Initiate pan if clicking directly on wrapper/background or using middle button
+            if (e.target === canvasWrapper || e.target === svgContainer || e.button === 1 || e.target === emptyState) {
+                e.preventDefault();
+                start = { x: e.clientX - pointX, y: e.clientY - pointY };
+                isPanning = true;
+                canvasWrapper.style.cursor = 'grabbing';
+            }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!isPanning) return;
+            pointX = (e.clientX - start.x);
+            pointY = (e.clientY - start.y);
+            updateTransform();
+        });
+
+        window.addEventListener('pointerup', () => {
+            if (isPanning) {
+                isPanning = false;
+                canvasWrapper.style.cursor = 'default';
+            }
+        });
+
+        // Zoom Buttons
+        zoomInBtn.addEventListener('click', () => {
+            scale *= 1.2;
+            updateTransform();
+        });
+        zoomOutBtn.addEventListener('click', () => {
+            scale /= 1.2;
+            updateTransform();
+        });
+
+        // --- SVG Processing Logic ---
+
+        function updateHistoryButtons() {
+            undoBtn.disabled = undoStack.length === 0;
+            redoBtn.disabled = redoStack.length === 0;
+        }
+
+        function commitState() {
+            if (!svgContainer.querySelector('svg')) return;
+            const newState = svgContainer.innerHTML;
+            if (newState === currentSvgState) return;
+
+            undoStack.push(currentSvgState);
+            redoStack = [];
+            currentSvgState = newState;
+            updateHistoryButtons();
+        }
+
+        function undo() {
+            if (undoStack.length === 0) return;
+            redoStack.push(currentSvgState);
+            currentSvgState = undoStack.pop();
+            restoreState(currentSvgState);
+        }
+
+        function redo() {
+            if (redoStack.length === 0) return;
+            undoStack.push(currentSvgState);
+            currentSvgState = redoStack.pop();
+            restoreState(currentSvgState);
+        }
+
+        function restoreState(stateHTML) {
+            svgContainer.innerHTML = stateHTML;
+            const svgElement = svgContainer.querySelector('svg');
+            if (svgElement) {
+                svgElement.style.maxWidth = '100%';
+                svgElement.style.maxHeight = '100vh';
+                buildControls(svgElement);
+            }
+            updateHistoryButtons();
+            syncUIWithState();
+        }
+
+        // Syncs the Outline UI panel with the current SVG state (important for Undo/Redo)
+        function syncUIWithState() {
+            const svg = svgContainer.querySelector('svg');
+            if (!svg) return;
+            
+            const wrapper = svg.querySelector('#global-wrapper');
+            const hasOutline = wrapper && wrapper.hasAttribute('filter');
+            
+            outlineToggle.checked = hasOutline;
+            outlineSettings.classList.toggle('opacity-50', !hasOutline);
+            outlineSettings.classList.toggle('pointer-events-none', !hasOutline);
+            
+            if (hasOutline) {
+                const filter = svg.querySelector('#global-outline-filter');
+                if (filter) {
+                    const dilate = filter.querySelector('#fe-dilate');
+                    const flood = filter.querySelector('#fe-flood');
+                    if (dilate) outlineWidth.value = dilate.getAttribute('radius');
+                    if (flood) outlineColor.value = flood.getAttribute('flood-color');
+                }
+            }
+        }
+
+        function updateGlobalOutline() {
+            const svg = svgContainer.querySelector('svg');
+            if (!svg) return;
+            
+            const wrapper = svg.querySelector('#global-wrapper');
+            const filter = svg.querySelector('#global-outline-filter');
+            
+            if (!wrapper || !filter) return;
+
+            if (outlineToggle.checked) {
+                const w = parseFloat(outlineWidth.value);
+                
+                filter.querySelector('#fe-dilate').setAttribute('radius', w);
+                // Added proportionate blur to smooth out the jagged WebKit filter artifacts on corners
+                filter.querySelector('#fe-blur').setAttribute('stdDeviation', w * 0.4);
+                
+                filter.querySelector('#fe-flood').setAttribute('flood-color', outlineColor.value);
+                wrapper.setAttribute('filter', 'url(#global-outline-filter)');
+                outlineSettings.classList.remove('opacity-50', 'pointer-events-none');
+            } else {
+                wrapper.removeAttribute('filter');
+                outlineSettings.classList.add('opacity-50', 'pointer-events-none');
+            }
+            commitState();
+        }
+
+        // Outline Event Listeners
+        outlineToggle.addEventListener('change', updateGlobalOutline);
+        outlineColor.addEventListener('change', updateGlobalOutline);
+        outlineWidth.addEventListener('change', updateGlobalOutline);
+
+        function rgbToHex(rgb) {
+            if (!rgb || rgb === 'none' || rgb === 'transparent') return null;
+            if (rgb.startsWith('#')) return rgb.length === 4 ? '#' + rgb[1]+rgb[1]+rgb[2]+rgb[2]+rgb[3]+rgb[3] : rgb;
+            const match = rgb.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            if (!match) return '#000000';
+            const hex = x => ("0" + parseInt(x).toString(16)).slice(-2);
+            return "#" + hex(match[1]) + hex(match[2]) + hex(match[3]);
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file || file.type !== "image/svg+xml") return;
+
+            originalFileName = file.name.replace('.svg', '-edited.svg');
+            
+            const reader = new FileReader();
+            reader.onload = (e) => loadSVG(e.target.result);
+            reader.readAsText(file);
+            event.target.value = ''; // Reset
+        }
+
+        function loadSVG(svgString) {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(svgString, "image/svg+xml");
+            const svgElement = doc.querySelector("svg");
+
+            if (!svgElement) return;
+
+            svgContainer.innerHTML = '';
+            svgContainer.appendChild(svgElement);
+            
+            // Clean up SVG dimensions for responsive scaling and prevent filter clipping
+            svgElement.style.maxWidth = '100%';
+            svgElement.style.maxHeight = '100vh';
+            svgElement.style.overflow = 'visible'; 
+            
+            // Generate standard structure for Global Outline
+            let defs = svgElement.querySelector('defs');
+            if (!defs) {
+                defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+                svgElement.prepend(defs);
+            }
+
+            // Inject the dynamic filter definition
+            let filter = document.createElementNS("http://www.w3.org/2000/svg", "filter");
+            filter.setAttribute('id', 'global-outline-filter');
+            filter.setAttribute('x', '-50%');
+            filter.setAttribute('y', '-50%');
+            filter.setAttribute('width', '200%');
+            filter.setAttribute('height', '200%');
+            
+            // Added Gaussian Blur and Component Transfer to fix jagged circular edges
+            filter.innerHTML = `
+                <feMorphology in="SourceAlpha" operator="dilate" radius="3" result="DILATED" id="fe-dilate"/>
+                <feGaussianBlur in="DILATED" stdDeviation="1.2" result="BLURRED" id="fe-blur"/>
+                <feComponentTransfer in="BLURRED" result="SHARP">
+                    <feFuncA type="linear" slope="5" intercept="-2"/>
+                </feComponentTransfer>
+                <feFlood flood-color="#ffffff" result="FLOOD" id="fe-flood"/>
+                <feComposite in="FLOOD" in2="SHARP" operator="in" result="OUTLINE" />
+                <feMerge>
+                    <feMergeNode in="OUTLINE" />
+                    <feMergeNode in="SourceGraphic" />
+                </feMerge>
+            `;
+            defs.appendChild(filter);
+
+            // Wrap all visual elements so the filter treats them as a single boolean group
+            const wrapper = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            wrapper.setAttribute('id', 'global-wrapper');
+            Array.from(svgElement.childNodes).forEach(node => {
+                if (node.nodeName.toLowerCase() !== 'defs') {
+                    wrapper.appendChild(node);
+                }
+            });
+            svgElement.appendChild(wrapper);
+
+            // Reset transform view
+            scale = 1;
+            pointX = 0;
+            pointY = 0;
+            updateTransform();
+
+            downloadBtn.disabled = false;
+            outlinePanel.style.display = 'flex';
+            outlineToggle.checked = false;
+            outlineSettings.classList.add('opacity-50', 'pointer-events-none');
+
+            // Initialize History
+            undoStack = [];
+            redoStack = [];
+            currentSvgState = svgContainer.innerHTML;
+            updateHistoryButtons();
+
+            buildControls(svgElement);
+        }
+
+        function buildControls(svgElement) {
+            controlsContainer.innerHTML = '';
+            const shapes = Array.from(svgElement.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, text'));
+            let validShapesCount = 0;
+
+            shapes.forEach((shape, index) => {
+                const computed = window.getComputedStyle(shape);
+                const currentFill = rgbToHex(shape.getAttribute('fill') || computed.fill);
+                const currentStroke = rgbToHex(shape.getAttribute('stroke') || computed.stroke);
+
+                if (!currentFill && !currentStroke) return;
+
+                validShapesCount++;
+                shape.setAttribute('data-shape-idx', index);
+                shape.classList.add('paintable-shape');
+
+                const nodeName = shape.nodeName.charAt(0).toUpperCase() + shape.nodeName.slice(1);
+                const idLabel = shape.id ? `#${shape.id}` : `${nodeName} ${validShapesCount}`;
+
+                // Calculate BBox for mini preview to appropriately size the viewBox
+                let bbox = { x: 0, y: 0, width: 24, height: 24 };
+                try { bbox = shape.getBBox(); } catch(e) {}
+                const pad = Math.max(bbox.width, bbox.height) * 0.1 + 2; 
+                const vb = `${bbox.x - pad} ${bbox.y - pad} ${(bbox.width || 24) + pad*2} ${(bbox.height || 24) + pad*2}`;
+                
+                const clone = shape.cloneNode(true);
+                clone.removeAttribute('id');
+                clone.removeAttribute('class');
+                clone.classList.add(`preview-shape-${index}`);
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-2 rounded-lg hover:bg-slate-800/50 transition group cursor-default';
+                
+                let html = `
+                    <div class="flex items-center gap-2 overflow-hidden w-36">
+                        <div class="w-6 h-6 flex items-center justify-center shrink-0 bg-slate-800/50 border border-slate-700 rounded pointer-events-none">
+                            <svg viewBox="${vb}" class="w-5 h-5 overflow-visible pointer-events-none">${clone.outerHTML}</svg>
+                        </div>
+                        <div class="text-xs font-medium text-slate-300 truncate" title="${idLabel}">${idLabel}</div>
+                    </div>
+                    <div class="flex gap-2 shrink-0 items-center">`;
+                
+                if (currentFill) {
+                    html += `<div class="color-picker-wrapper w-5 h-5 rounded-md border-slate-600" title="Fill">
+                                <input type="color" value="${currentFill}" class="fill-picker" data-idx="${index}">
+                             </div>`;
+                }
+                if (currentStroke) {
+                    html += `<div class="color-picker-wrapper w-5 h-5 rounded-md border-slate-600" title="Stroke">
+                                <input type="color" value="${currentStroke}" class="stroke-picker" data-idx="${index}">
+                             </div>`;
+                }
+                
+                html += `
+                        <button class="delete-shape-btn text-slate-500 hover:text-red-400 p-0.5 rounded transition ml-1" title="Delete shape">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                        </button>
+                    </div>`;
+                row.innerHTML = html;
+
+                // Bind pickers
+                row.querySelectorAll('input[type="color"]').forEach(input => {
+                    input.addEventListener('input', (e) => {
+                        const targetAttr = input.classList.contains('fill-picker') ? 'fill' : 'stroke';
+                        shape.style[targetAttr] = e.target.value;
+                        shape.setAttribute(targetAttr, e.target.value);
+                        
+                        // Sync preview
+                        const previewEl = row.querySelector(`.preview-shape-${index}`);
+                        if (previewEl) {
+                            previewEl.style[targetAttr] = e.target.value;
+                            previewEl.setAttribute(targetAttr, e.target.value);
+                        }
+                    });
+
+                    // Commit history only when picking finishes
+                    input.addEventListener('change', commitState);
+                });
+
+                // Bind delete button
+                const deleteBtn = row.querySelector('.delete-shape-btn');
+                if (deleteBtn) {
+                    deleteBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        shape.remove();
+                        row.remove();
+                        validShapesCount--;
+                        if (controlsContainer.children.length === 0) {
+                            controlsContainer.innerHTML = '<div class="text-slate-500 text-xs text-center py-8">No colorable parts found.</div>';
+                        }
+                        commitState();
+                    });
+                }
+
+                // Hover effects
+                row.addEventListener('mouseenter', () => shape.classList.add('highlight-shape'));
+                row.addEventListener('mouseleave', () => shape.classList.remove('highlight-shape'));
+
+                controlsContainer.appendChild(row);
+            });
+
+            if (validShapesCount === 0) {
+                controlsContainer.innerHTML = '<div class="text-slate-500 text-xs text-center py-8">No colorable parts found.</div>';
+            }
+        }
+
+        function downloadSVG() {
+            const svgElement = svgContainer.querySelector('svg');
+            if (!svgElement) return;
+
+            const clonedSvg = svgElement.cloneNode(true);
+            clonedSvg.style.maxWidth = '';
+            clonedSvg.style.maxHeight = '';
+            
+            clonedSvg.querySelectorAll('.highlight-shape, .paintable-shape').forEach(el => {
+                el.classList.remove('highlight-shape', 'paintable-shape');
+                el.removeAttribute('data-shape-idx');
+                if (el.getAttribute('class') === '') el.removeAttribute('class');
+            });
+
+            const serializer = new XMLSerializer();
+            let source = serializer.serializeToString(clonedSvg);
+            if(!source.match(/^<\?xml[^>]+>/mi)) source = '<?xml version="1.0" standalone="no"?>\r\n' + source;
+
+            const blob = new Blob([source], {type: "image/svg+xml;charset=utf-8"});
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = originalFileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        // Global Listeners
+        uploadBtn.addEventListener('change', handleFileUpload);
+        downloadBtn.addEventListener('click', downloadSVG);
+
+        // Click-to-paint listener on canvas
+        svgContainer.addEventListener('click', (e) => {
+            const shape = e.target;
+            if (shape.classList.contains('paintable-shape')) {
+                const color = globalColorPicker.value;
+                const targetAttr = document.querySelector('input[name="paint-target"]:checked').value;
+                
+                shape.style[targetAttr] = color;
+                shape.setAttribute(targetAttr, color);
+                
+                const idx = shape.getAttribute('data-shape-idx');
+                if (idx !== null) {
+                    const picker = document.querySelector(`.${targetAttr}-picker[data-idx="${idx}"]`);
+                    if (picker) picker.value = color;
+                    
+                    // Sync preview
+                    const previewEl = document.querySelector(`.preview-shape-${idx}`);
+                    if (previewEl) {
+                        previewEl.style[targetAttr] = color;
+                        previewEl.setAttribute(targetAttr, color);
+                    }
+                }
+                commitState();
+            }
+        });
+
+        // Keyboard Shortcuts
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.metaKey) {
+                if (e.key.toLowerCase() === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                        redo();
+                    } else {
+                        undo();
+                    }
+                } else if (e.key.toLowerCase() === 'y') {
+                    e.preventDefault();
+                    redo();
+                }
+            }
+        });
+
+        undoBtn.addEventListener('click', undo);
+        redoBtn.addEventListener('click', redo);
+
+    </script>
+</body>
+</html>
